@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: qbridge
+          POSTGRES_PASSWORD: qbridge
+          POSTGRES_DB: qbridge
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qbridge" --health-interval 3s --health-retries 20
+    strategy:
+      matrix:
+        database: [sqlite, postgres]
+    env:
+      QBAPI_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://qbridge:qbridge@localhost:5432/qbridge' || 'sqlite:///./test.db' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS localhost:8000/health
+          curl -fsS -X POST localhost:8000/v1/translate -H 'content-type: application/json' \
+            -d '{"qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nh q[0];\ncx q[0],q[1];\n"}'
+          curl -fsS localhost:8000/v1/jobs
+      - if: failure()
+        run: docker compose logs

@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: qbridge
+      POSTGRES_PASSWORD: qbridge
+      POSTGRES_DB: qbridge
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qbridge"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: .
+    environment:
+      QBAPI_DATABASE_URL: postgresql+psycopg://qbridge:qbridge@db:5432/qbridge
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
